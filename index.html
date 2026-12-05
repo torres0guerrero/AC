@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Control Minisplit IoT</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #0b1120;
+      color: #f1f5f9;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+    .panel {
+      width: 100%;
+      max-width: 380px;
+      background: #1e293b;
+      border-radius: 24px;
+      padding: 24px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    .header h1 { font-size: 1.15rem; margin: 0; color: #e2e8f0; }
+    .badge {
+      font-size: 0.8rem;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #334155;
+      color: #94a3b8;
+      font-weight: 600;
+    }
+    .badge.on { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+
+    /* Tarjeta temperatura del cuarto */
+    .room-box {
+      background: #0f172a;
+      border-radius: 16px;
+      padding: 14px 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+    .room-box span { color: #94a3b8; font-size: 0.9rem; }
+    .room-box strong { font-size: 1.4rem; color: #38bdf8; }
+
+    /* Control central de temperatura del aire */
+    .ac-display {
+      text-align: center;
+      background: linear-gradient(145deg, #162032, #0f172a);
+      border: 1px solid #334155;
+      border-radius: 20px;
+      padding: 24px 16px;
+      margin-bottom: 20px;
+    }
+    .ac-label { font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; letter-spacing: 1px; }
+    .ac-temp {
+      font-size: 4rem;
+      font-weight: 700;
+      margin: 8px 0 18px;
+      color: #f8fafc;
+    }
+    .temp-controls {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+    }
+    .btn-circle {
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      border: none;
+      background: #334155;
+      color: #fff;
+      font-size: 1.8rem;
+      font-weight: bold;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.2s;
+    }
+    .btn-circle:active { transform: scale(0.93); background: #475569; }
+
+    /* Botones de acción */
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .btn {
+      padding: 15px;
+      border: none;
+      border-radius: 14px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.2s, transform 0.1s;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-on { background: #10b981; color: #052e16; }
+    .btn-off { background: #ef4444; color: #fff; }
+    .btn-turbo {
+      width: 100%;
+      background: #334155;
+      color: #cbd5e1;
+      border: 1px solid #475569;
+    }
+    .btn-turbo.active {
+      background: #0284c7;
+      color: #fff;
+      border-color: #38bdf8;
+      box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <div class="header">
+      <h1>Minisplit Mirage</h1>
+      <div id="estadoBadge" class="badge">APAGADO</div>
+    </div>
+
+    <div class="room-box">
+      <span>Temperatura del cuarto</span>
+      <strong id="tempCuarto">-- °C</strong>
+    </div>
+
+    <div class="ac-display">
+      <div class="ac-label">Temperatura del Aire</div>
+      <div id="tempAire" class="ac-temp">24 °C</div>
+      <div class="temp-controls">
+        <button class="btn-circle" onclick="cambiarTemp(-1)">−</button>
+        <button class="btn-circle" onclick="cambiarTemp(1)">+</button>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn btn-on" onclick="enviarOrden({ encendido: true })">Encender</button>
+      <button class="btn btn-off" onclick="enviarOrden({ encendido: false, turbo: false })">Apagar</button>
+    </div>
+
+    <button id="btnTurbo" class="btn btn-turbo" onclick="toggleTurbo()">
+      Modo Turbo: OFF
+    </button>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
+    import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
+
+    // Pega aquí la misma URL de tu Firebase Realtime Database
+    const firebaseConfig = {
+      databaseURL: "https://ac-remote-55c4d-default-rtdb.firebaseio.com"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+
+    let estadoActual = {
+      encendido: false,
+      temp_aire: 24,
+      turbo: false
+    };
+
+    // 1. Escucha la temperatura del cuarto en tiempo real
+    onValue(ref(db, "estado_cuarto"), (snap) => {
+      const data = snap.val();
+      if (data && data.temp_cuarto !== undefined) {
+        document.getElementById("tempCuarto").textContent = `${data.temp_cuarto} °C`;
+      }
+    });
+
+    // 2. Escucha el estado configurado del aire acondicionado
+    onValue(ref(db, "control_aire"), (snap) => {
+      const data = snap.val();
+      if (data) {
+        estadoActual = { ...estadoActual, ...data };
+        actualizarInterfaz();
+      }
+    });
+
+    function actualizarInterfaz() {
+      document.getElementById("tempAire").textContent = `${estadoActual.temp_aire} °C`;
+
+      const badge = document.getElementById("estadoBadge");
+      badge.textContent = estadoActual.encendido ? "ENCENDIDO" : "APAGADO";
+      badge.className = estadoActual.encendido ? "badge on" : "badge";
+
+      const btnTurbo = document.getElementById("btnTurbo");
+      btnTurbo.textContent = estadoActual.turbo ? "Modo Turbo: ON" : "Modo Turbo: OFF";
+      btnTurbo.className = estadoActual.turbo ? "btn btn-turbo active" : "btn btn-turbo";
+    }
+
+    // Envía la orden completa a Firebase con un comando_id único
+    window.enviarOrden = (cambios) => {
+      estadoActual = {
+        ...estadoActual,
+        ...cambios,
+        comando_id: String(Date.now())
+      };
+      actualizarInterfaz();
+      set(ref(db, "control_aire"), estadoActual);
+    };
+
+    window.cambiarTemp = (delta) => {
+      const nueva = estadoActual.temp_aire + delta;
+      if (nueva >= 16 && nueva <= 30) {
+        // Al subir o bajar grados, manda la orden con el aire encendido
+        window.enviarOrden({ encendido: true, temp_aire: nueva });
+      }
+    };
+
+    window.toggleTurbo = () => {
+      const nuevoTurbo = !estadoActual.turbo;
+      window.enviarOrden({ encendido: true, turbo: nuevoTurbo });
+    };
+  </script>
+</body>
+</html>
