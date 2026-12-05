@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Control Minisplit IoT</title>
+  <title>Control Minisplit</title>
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body {
@@ -223,6 +228,16 @@
       const nuevoTurbo = !estadoActual.turbo;
       window.enviarOrden({ encendido: true, turbo: nuevoTurbo });
     };
+  </script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker
+          .register("./sw.js")
+          .then(() => console.log("PWA Service Worker registrado"))
+          .catch((err) => console.error("Error en Service Worker:", err));
+      });
+    }
   </script>
 </body>
 </html>
