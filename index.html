@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Control Minisplit</title>
+  <title>Control Minisplit IoT</title>
   <meta name="theme-color" content="#0b1120" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -108,22 +108,32 @@
       font-size: 1rem;
       font-weight: 600;
       cursor: pointer;
-      transition: opacity 0.2s, transform 0.1s;
+      transition: opacity 0.2s, transform 0.1s, background 0.2s;
     }
     .btn:active { transform: scale(0.97); }
     .btn-on { background: #10b981; color: #052e16; }
     .btn-off { background: #ef4444; color: #fff; }
-    .btn-turbo {
+
+    .btn-toggle {
       width: 100%;
       background: #334155;
       color: #cbd5e1;
       border: 1px solid #475569;
+      margin-bottom: 10px;
     }
+    .btn-toggle:last-child { margin-bottom: 0; }
+
     .btn-turbo.active {
       background: #0284c7;
       color: #fff;
       border-color: #38bdf8;
-      box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
+      box-shadow: 0 0 15px rgba(56, 189, 248, 0.35);
+    }
+    .btn-auto.active {
+      background: #0d9488;
+      color: #fff;
+      border-color: #2dd4bf;
+      box-shadow: 0 0 15px rgba(45, 212, 191, 0.35);
     }
   </style>
 </head>
@@ -149,12 +159,16 @@
     </div>
 
     <div class="actions">
-      <button class="btn btn-on" onclick="enviarOrden({ encendido: true })">Encender</button>
-      <button class="btn btn-off" onclick="enviarOrden({ encendido: false, turbo: false })">Apagar</button>
+      <button class="btn btn-on" onclick="enviarOrden({ encendido: true }, true)">Encender</button>
+      <button class="btn btn-off" onclick="enviarOrden({ encendido: false, turbo: false }, true)">Apagar</button>
     </div>
 
-    <button id="btnTurbo" class="btn btn-turbo" onclick="toggleTurbo()">
+    <button id="btnTurbo" class="btn btn-toggle btn-turbo" onclick="toggleTurbo()">
       Modo Turbo: OFF
+    </button>
+
+    <button id="btnAuto" class="btn btn-toggle btn-auto" onclick="toggleAuto()">
+      Modo Automático: APAGADO
     </button>
   </div>
 
@@ -162,18 +176,18 @@
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
     import { getDatabase, ref, onValue, set } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js";
 
-    // Pega aquí la misma URL de tu Firebase Realtime Database
+    // Mantén aquí la configuración de tu proyecto de Firebase
     const firebaseConfig = {
       databaseURL: "https://ac-remote-55c4d-default-rtdb.firebaseio.com"
     };
-
-    const app = initializeApp(firebaseConfig);
+const app = initializeApp(firebaseConfig);
     const db = getDatabase(app);
 
     let estadoActual = {
       encendido: false,
       temp_aire: 24,
-      turbo: false
+      turbo: false,
+      modo_auto: false
     };
 
     // 1. Escucha la temperatura del cuarto en tiempo real
@@ -184,7 +198,7 @@
       }
     });
 
-    // 2. Escucha el estado configurado del aire acondicionado
+    // 2. Escucha el estado configurado del aire y el modo automático
     onValue(ref(db, "control_aire"), (snap) => {
       const data = snap.val();
       if (data) {
@@ -202,14 +216,23 @@
 
       const btnTurbo = document.getElementById("btnTurbo");
       btnTurbo.textContent = estadoActual.turbo ? "Modo Turbo: ON" : "Modo Turbo: OFF";
-      btnTurbo.className = estadoActual.turbo ? "btn btn-turbo active" : "btn btn-turbo";
+      btnTurbo.className = estadoActual.turbo ? "btn btn-toggle btn-turbo active" : "btn btn-toggle btn-turbo";
+
+      const btnAuto = document.getElementById("btnAuto");
+      btnAuto.textContent = estadoActual.modo_auto
+        ? "Modo Automático: ENCENDIDO"
+        : "Modo Automático: APAGADO";
+      btnAuto.className = estadoActual.modo_auto
+        ? "btn btn-toggle btn-auto active"
+        : "btn btn-toggle btn-auto";
     }
 
-    // Envía la orden completa a Firebase con un comando_id único
-    window.enviarOrden = (cambios) => {
+    // enviarIR = true dispara señal al aire; false solo guarda configuración (como Modo Automático)
+    window.enviarOrden = (cambios, enviarIR = true) => {
       estadoActual = {
         ...estadoActual,
         ...cambios,
+        enviar_ir: enviarIR,
         comando_id: String(Date.now())
       };
       actualizarInterfaz();
@@ -219,23 +242,25 @@
     window.cambiarTemp = (delta) => {
       const nueva = estadoActual.temp_aire + delta;
       if (nueva >= 16 && nueva <= 30) {
-        // Al subir o bajar grados, manda la orden con el aire encendido
-        window.enviarOrden({ encendido: true, temp_aire: nueva });
+        window.enviarOrden({ encendido: true, temp_aire: nueva }, true);
       }
     };
 
     window.toggleTurbo = () => {
       const nuevoTurbo = !estadoActual.turbo;
-      window.enviarOrden({ encendido: true, turbo: nuevoTurbo });
+      window.enviarOrden({ encendido: true, turbo: nuevoTurbo }, true);
+    };
+
+    window.toggleAuto = () => {
+      const nuevoAuto = !estadoActual.modo_auto;
+      window.enviarOrden({ modo_auto: nuevoAuto }, false);
     };
   </script>
+
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker
-          .register("./sw.js")
-          .then(() => console.log("PWA Service Worker registrado"))
-          .catch((err) => console.error("Error en Service Worker:", err));
+        navigator.serviceWorker.register("./sw.js");
       });
     }
   </script>
